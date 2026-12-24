@@ -131,6 +131,32 @@ function state(r){
 }
 const fitOps=r=>r.walls.forEach((w,i)=>{const L=W(r,i).L;w.ops.forEach(o=>{if(o.l!=null)o.off=o.l;else if(o.r!=null)o.off=L-o.r-o.w;else o.off=Math.max(0,Math.min(o.off,L-o.w))})});
 
+/* --- Messen ohne Skizze: offener Zug aus Wänden; turn = Abbiegung vor der Wand, rechts positiv --- */
+const nrm=a=>((a+180)%360+360)%360-180;
+const trHead=t=>{let h=0;return t.ws.map((w,i)=>i?h+=w.turn:0)};
+const estLen=w=>w.len??Math.max(w.min||0,1);
+function trPts(t){let p=t.o;const h=trHead(t),out=[p];t.ws.forEach((w,i)=>{p=add(p,[Math.cos(h[i]*R),Math.sin(h[i]*R)],estLen(w));out.push(p)});return out}
+// Sucht, wie der Zug zu schließen ist: offene Wände und bis zu zwei fehlende Wände werden berechnet
+function trClose(t){
+ const h=trHead(t),n=h.length;if(n<2)return null;const V=a=>[Math.cos(a*R),Math.sin(a*R)],K=[0,0],U=[];
+ t.ws.forEach((w,i)=>{if(w.len==null)U.push({i,a:h[i]});else{const v=V(h[i]);K[0]+=v[0]*w.len;K[1]+=v[1]*w.len}});
+ const T=h[n-1],turnOk=ex=>{let s=T,a=T;for(const e of ex){s+=nrm(e-a);a=e}return Math.abs(s+nrm(-a)-t.dir*360)<1&&Math.abs(Math.abs(nrm(-a))-180)>5&&Math.abs(nrm(-a))>5};
+ const lens=ex=>{const a=[...U.map(q=>q.a),...ex];if(!a.length)return Math.hypot(...K)<.05?[]:null;
+  if(a.length===1){const v=V(a[0]),x=-dot(K,v);return x>.03&&Math.hypot(K[0]+v[0]*x,K[1]+v[1]*x)<.05?[x]:null}
+  if(a.length===2){const p=V(a[0]),q=V(a[1]),d=crs(p,q);if(Math.abs(d)<.1)return null;const x=-crs(K,q)/d,y=-crs(p,K)/d;return x>.03&&y>.03?[x,y]:null}return null};
+ const first=[...new Set([t.turn,90*t.dir,-90*t.dir])],sets=[[]];for(const c of first)sets.push([T+c]);for(const c of first)for(const e of[90*t.dir,-90*t.dir])sets.push([T+c,T+c+e]);
+ for(const ex of sets){if(!turnOk(ex))continue;const x=lens(ex);if(x)return{ex,open:U.map((q,k)=>[q.i,x[k]]),add:x.slice(U.length),auto:!ex.length&&U.length<2,gap:Math.hypot(...K)}}
+ if(!U.length){const g=Math.hypot(...K),a=Math.atan2(-K[1],-K[0])/R,b=T+nrm(a-T);if(g>.03&&(turnOk([b])||g<.3&&turnOk([])))return{ex:[b],open:[],add:[g],slant:true,gap:g,can0:g<.3&&turnOk([])}}
+ return{par:U.length>1};
+}
+function trRoom(t,q,name){ // q: Ergebnis von trClose; q.flat: ohne Zusatzwand schließen
+ const h=trHead(t),L=t.ws.map(estLen);q.open.forEach(([i,x])=>L[i]=x);const ws=t.ws.map(w=>({...w}));if(!q.flat)q.ex.forEach((a,k)=>{h.push(a);L.push(q.add[k]);ws.push({len:null,src:''})});
+ let p=[0,0];const pts=h.map((a,i)=>{const o=p;p=add(p,[Math.cos(a*R),Math.sin(a*R)],L[i]);return o}),n=pts.length;let ord=pts.map((_,i)=>i),cor=ord.slice();
+ if(area(pts)<0){pts.reverse();ord=ord.map(i=>(2*n-2-i)%n);cor=cor.map(i=>n-1-i)}
+ const r=mkRoom(pts,name);r.walls.forEach((w,i)=>{const o=ws[ord[i]];w.len=o.len;w.src=o.src||'';w.min=o.min??null});
+ r.ang=r.ang.map((_,k)=>{const a=cornerAngle(r,k),d=Math.min(Math.abs(a-90),Math.abs(a-270)),o=cor[k];if(o>0&&o<t.ws.length)return Math.abs(Math.abs(t.ws[o].turn)-90)<.01?null:Math.round(a*100)/100;return d<1.5||q.flat&&d<20?null:'f'});
+ solve(r);return r;
+}
 /* --- Andocken --- */
 const rOf=(F,id)=>F.rooms.find(r=>r.id===id);
 function placeBy(F,j,known){ // j: Wand ai von a, Wand bi von b, Versatz off entlang a, Abstand t
@@ -299,6 +325,9 @@ const TG={
  ang:{l:()=>`Ecke ${V.sel.i+1}: Innenwinkel in Grad`,g:()=>cornerAngle(rm(),V.sel.i),raw:1,s(v){rm().ang[V.sel.i]=v;solve(rm())}},
  fh:{l:()=>`${F().name}: Raumhöhe`,g:()=>F().h,s:v=>F().h=v},fs:{l:()=>`${F().name}: Deckenstärke darüber`,g:()=>F().slab,s:v=>F().slab=v,max:3},
  paw:{l:()=>'Übliche Außenwand',g:()=>P().aw,s:v=>P().aw=v,max:3},piw:{l:()=>'Übliche Innenwand',g:()=>P().iw,s:v=>P().iw=v,max:3},
+ tr:{l:()=>{const t=F().tr;return t.type==='r'?t.ws.length?'Rechteck: Breite':'Rechteck: Länge':`Wand ${t.ws.length+1}: Länge`},g:()=>null,s(v,src){trAdd({len:v,src})}},
+ tang:{l:()=>'Innenwinkel der nächsten Ecke in Grad',g:()=>180-F().tr.turn*F().tr.dir,raw:1,s(v){F().tr.turn=(180-v)*F().tr.dir},nx:'tr'},
+ tmin:{l:()=>'Teilmaß bis zum Hindernis',g:()=>F().tr.ws.at(-1).min,s(v){F().tr.ws.at(-1).min=v},nx:'tr'},
  run:{l:()=>V.run.steps[V.run.k].t,g:()=>null,s(v,src){V.run.vals.push([v,src]);V.run.k++;if(V.run.k<V.run.steps.length)return'stay';const x=V.run.vals.map(q=>q[0]),r=rm(),w=wall();if(x.some((q,i)=>i&&q<=x[i-1])){say('Die Werte müssen von Ecke zu Ecke größer werden. Bitte neu messen.');V.run=null;return}
    const{l}=chain();TG.len.s(x.at(-1),V.run.vals.at(-1)[1]);l.forEach((q,k)=>{const a=x[2*k],b=x[2*k+1];if(q.own){q.o.w=b-a;q.o.off=q.o.l=a;q.o.r=null}else{const B=W(q.r,q.i);q.o.w=b-a;q.o.off=dot(sub(add(w.a,w.u,b),B.a),B.u);q.o.l=q.o.off;q.o.r=null}});V.run=null;say('Kette übernommen.')}}
 };
@@ -307,6 +336,7 @@ function put(v,src){
  const k=V.tgt,t=tg(k);if(!t){say(`${f(v)} m gemessen. Erst eine Wand oder ein Maß antippen.`);return}
  const okv=t.raw?v>5&&v<355:(t.zero?v>=0:v>0)&&v<=(t.max||300);if(!okv){say('Dieser Wert passt hier nicht.');return}
  if(k==='run'){mark();if(t.s(v,src)==='stay'){hist.pop();V.buf='';return ui()}V.tgt=null;layout(F());touch();return ui()}
+ if(k==='tr'){mark();V.buf='';t.s(v,src);touch();ui();fit();if(navigator.vibrate)try{navigator.vibrate(35)}catch{}return}
  mark();V.buf='';t.s(v,src);if(!V.pend)V.tgt=typeof t.nx==='function'?t.nx():t.nx||null;if(F())layout(F());touch();ui();if(navigator.vibrate)try{navigator.vibrate(35)}catch{}
 }
 const aim=k=>{V.tgt=V.tgt===k?null:k;V.buf='';V.pend=null;if(k!=='run')V.run=null;ui()};
@@ -319,6 +349,32 @@ const kk=c=>`<button data-k="${c}">${c}</button>`;
 const chip=(id,l,v,c='')=>`<button class="chip ${V.tgt===id?'act':''} ${c}" data-t="${id}"><small>${l}</small><b>${v}</b></button>`;
 const b=(t,a,c='',i='')=>`<button data-a="${a}" class="${c}" data-i="${esc(i)}">${t}</button>`;
 const quick=(id,l)=>V.tgt===id&&l.length?`<div class="row q">${l.map(v=>b(f(v),'q','',v)).join('')}</div>`:'';
+
+/* --- Messen ohne Skizze --- */
+const NAMES=['Büro','Flur','WC','Bad','Küche','Lager','Treppenhaus','Technik','Besprechung','Abstellraum'];
+const freeName=n=>{const l=P().floors.flatMap(x=>x.rooms).map(r=>r.name);if(!l.includes(n))return n;let i=2;while(l.includes(n+' '+i))i++;return n+' '+i};
+function trStart(type){const b=F().rooms.length?bbox(F().rooms.flatMap(r=>r.pts)):null,d=type==='r'?1:DB.dir||1;mark();DB.last=type;F().tr={type,dir:d,turn:90*d,ws:[],o:b?[b[2]+1.2,b[1]]:[0,0]};V.mode='poly';V.sel=null;V.fresh=false;V.tgt='tr';touch();ui();fit()}
+function trAdd(w){const t=F().tr;t.ws.push({min:null,...w,turn:t.ws.length?t.turn:0});t.turn=90*t.dir;V.tgt='tr';
+ if(t.type==='r'){if(t.ws.length===2)trDone(trClose(t));return}
+ const q=trClose(t);if(q?.auto)trDone(q)}
+function trDone(q){const fl=F(),t=fl.tr,r=trRoom(t,q,freeName('Raum'));if(area(r.pts)<.05){say('Daraus ergibt sich keine Fläche. Bitte Maße prüfen.');return}
+ const b=bbox(r.pts),D=sub([t.o[0],fl.rooms.length?bbox(fl.rooms.flatMap(x=>x.pts))[1]:0],[b[0],b[1]]);r.pts=r.pts.map(p=>add(p,D));
+ fl.rooms.push(r);delete fl.tr;V.mode='view';V.sel={k:'room',r:r.id};V.tgt=null;V.fresh=true;layout(fl);say(`Raum geschlossen: ${fa(area(r.pts))} m²`,2200)}
+function trAsk(){
+ const t=F().tr,q=trClose(t),go=x=>()=>trDone(x);if(!q||!q.ex)return say(q?.par?'Zwei Wände ohne Maß lassen sich so nicht berechnen. Bitte eine davon messen.':'So lässt sich der Raum noch nicht schließen. Bitte weiter messen.',5000);
+ const back=['Zurück, ich messe nach oder weiter',()=>{}],h=trHead(t);
+ if(q.slant){const L=h.at(-1)+90*t.dir,off=Math.abs(q.gap*Math.sin(nrm(q.ex[0]-L)*R));
+  return conflict(q.can0?`Bis zur Startecke fehlen noch ${f(q.gap)} m.`:`Die letzte Wand würde schräg stehen, es fehlen ${f(Math.min(off,q.gap))} m zum rechten Winkel.`,[back,...(q.can0?[['Trotzdem schließen, Abweichung verteilen',go({...q,flat:true})]]:[]),[q.can0?`Kurze Wand von ${f(q.gap)} m ergänzen`:`Trotzdem schließen, letzte Wand ${f(q.gap)} m`,go(q)]])}
+ if(q.add.some(x=>x<.3))return conflict(`Dafür müsste die App sehr kurze Wände ergänzen: ${q.add.map(f).join(' und ')} m. Ist das richtig?`,[back,['Ja, so schließen',go(q)],...(q.gap<.3&&!q.open.length?[['Abweichung verteilen',go({...q,flat:true})]]:[])]);
+ mark();trDone(q);touch()}
+function trPanel(){
+ const t=F().tr,n=t.ws.length;if(V.tgt!=='tang'&&V.tgt!=='tmin')V.tgt='tr';
+ if(t.type==='r')return`<h2>Rechteck messen</h2><p class="mut">${n?'Jetzt die Breite. Danach ist der Raum fertig.':'Erst die Länge, dann die Breite.'}</p>${pad()}<div class="row">${n?b('Zurück','trpop'):''}${b('Abbrechen','trx')}</div>`;
+ const R1=t.turn===90,L1=t.turn===-90,q=trClose(t),lw=t.ws.at(-1);
+ return`<h2>Wand ${n+1} messen</h2>${n?`<div class="row">${b('↰ links','tl',L1?'on':'')}${b('rechts ↱','tr',R1?'on':'')}${b(R1||L1?'schräg':f1(180-t.turn*t.dir)+'°','ts',R1||L1?'':'on')}</div>`:`<div class="row">${b('↻ rechts herum','d1',t.dir===1?'on':'')}${b('↺ links herum','d0',t.dir===-1?'on':'')}</div>`}
+ ${lw&&lw.len==null?`<div class="chips">${chip('tmin',`Wand ${n}: Teilmaß`,lw.min!=null?f(lw.min):'–')}</div>`:''}${pad()}
+ ${q?.ex?b('Raum schließen'+(q.add.length?` (${q.add.map(f).join(' + ')} wird berechnet)`:''),'trc','p','').replace('<button','<button style="width:100%;margin-top:8px"'):''}
+ <div class="row">${b('Wand ohne Maß','topen')}${n?b('Letzte zurück','trpop'):''}</div><div class="row">${n?b('Richtung spiegeln','tflip'):''}${b('Abbrechen','trx')}</div>`}
 
 /* --- Seiten --- */
 function ui(){
@@ -334,7 +390,7 @@ function listPage(){
  return(DB.projects.length?'':'<h2>Erstes Projekt anlegen</h2><p class="mut">Danach Geschosse anlegen, Räume skizzieren und messen.</p>')+
  `<label>Projektname<input id="np" placeholder="z. B. Nutzungsänderung Hauptstraße 5"></label>${b('Projekt anlegen','np','p')}`+
  DB.projects.map(p=>b(`<span>${esc(p.name)}<small>${p.floors.map(x=>esc(x.name)).join(', ')||'noch kein Geschoss'}</small></span><span>›</span>`,'op','li',p.id)).join('')+
- `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
+ `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+'<p class="mut">Version 1.1</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
 }
 const PRE=['KG','EG','1. OG','2. OG','DG'],rank=n=>({KG:-1,EG:0,DG:90})[n]??(parseInt(n)||50);
 function projPage(){
@@ -351,17 +407,20 @@ const warnBox=l=>l.map(t=>`<p class="warn">${esc(t)}</p>`).join('');
 function editPanel(){
  const fl=F(),r=rm(),s=V.sel,ps=pairs(fl);
  if(V.pend)return`<h2>Maße prüfen</h2><p class="warn">${esc(V.pend.msg)}</p>`+V.pend.opts.map((o,i)=>b(esc(o[0]),'pend','li',i)).join('');
+ if(fl.tr&&V.mode==='poly')return trPanel();
+ if(V.mode==='pick')return`<h2>Raum messen</h2>${b('<span>Rechteck<small>Zwei Maße: Länge und Breite</small></span><span>›</span>','pr','li')}${b('<span>Polygon<small>Wand für Wand, der Raum wächst mit</small></span><span>›</span>','pp','li')}${b('<span>Skizze<small>Erst zeichnen, dann messen</small></span><span>›</span>','draw','li')}${b('Abbrechen','cancel')}`;
  if(V.mode==='draw')return`<h2>Raum skizzieren</h2><p>Mit Finger oder Stift grob zeichnen, in einem Zug oder Linie für Linie. Genau muss es nicht sein.</p><div class="row">${b('Raum schließen','close','p')}${b('Neu zeichnen','redraw')}${b('Abbrechen','cancel')}</div>`;
  if(V.mode==='diag')return`<h2>Diagonale</h2><p>${V.d0==null?'Erste Ecke antippen.':'Gegenüberliegende Ecke antippen.'}</p>${b('Abbrechen','cancel')}`;
  if(!r){
   const i=P().floors.indexOf(fl),lo=P().floors[i-1];
-  return`<h2>${esc(fl.name)}</h2><p class="mut">${statF(fl)}</p>${b(fl.rooms.length?'Weiteren Raum skizzieren':'Raum skizzieren','draw','p')}
+  return`<h2>${esc(fl.name)}</h2><p class="mut">${statF(fl)}</p>${b(fl.rooms.length?'Nächsten Raum messen':'Raum messen','pick','p')}
   ${fl.rooms.length?'<p class="mut">Wand antippen, um sie zu messen. In den Raum tippen für Name, Höhe und Diagonalen. Einen ausgewählten Raum kannst du verschieben, er dockt an Nachbarräumen an.</p>':''}
   <div class="chips">${chip('fh','Raumhöhe',f(fl.h))}${chip('fs','Decke darüber',f(fl.slab))}</div>${pad()}
   ${lo?`<div class="row">${b(`${esc(lo.name)} einblenden`,'under',V.under?'on':'')}${!fl.rooms.length&&lo.rooms.length?b(`Räume aus ${esc(lo.name)} übernehmen`,'copyf'):''}</div>`:''}
   ${fl.rooms.map(q=>b(`<span>${esc(q.name)}</span><span>${fa(area(q.pts))} m²</span>`,'or','li',q.id)).join('')}
   <details><summary>Geschoss</summary><label>Name<input data-fl="name" value="${esc(fl.name)}"></label><div class="row">${b('Weiter nach oben','fu')}${b('Weiter nach unten','fd')}${b('Löschen','df')}</div></details>`}
  const S=state(r);
+ if(s.k==='room'&&V.fresh)return`<h2>Wie heißt der Raum?</h2>${warnBox(S.warn)}<div class="row q">${NAMES.map(n=>b(n,'nm',r.name===n||r.name.startsWith(n+' ')?'on':'',n)).join('')}</div><label>Eigener Name<input data-r="name" value="${esc(r.name)}"></label><p class="mut">${fl.rooms.length>1?'Den Raum im Plan an den Nachbarraum schieben, er dockt an. ':''}Türen und Fenster: Wand antippen.</p><div class="row">${b('Nächster Raum','again','p')}${b('Fertig','desel')}</div>`;
  if(s.k==='room')return`<h2>${esc(r.name)}: ${fa(area(r.pts))} m²</h2>${warnBox(S.warn)}<label>Raumname<input data-r="name" value="${esc(r.name)}"></label><div class="chips">${chip('rh','Raumhöhe',f(r.h??fl.h))}<div class="chip"><small>Umfang</small><b>${f(r.pts.reduce((x,_,i)=>x+W(r,i).L,0))}</b></div></div>${pad()}
   <p class="mut">${S.done?S.skew?'Form durch Diagonale bestimmt.':r.ang.includes(null)?'Rechte Winkel sind angenommen. Bei schiefen Räumen alle Wände und eine Diagonale messen.':'':S.st.filter(x=>x==='n').length+' Wände noch ohne Maß (grau).'}</p>
   <div class="row">${b('Diagonale messen','diag')}${b('90° drehen','rot')}${b('Raum löschen','dr')}</div>${b('Fertig','desel','p')}`;
@@ -433,13 +492,15 @@ function draw(){
   hit+=`<polygon points="${[at(a,-.12),at(e,-.12),at(e,T+.12),at(a,T+.12)].map(pp).join(' ')}" style="fill:transparent;cursor:grab" data-r="${ro.id}" data-w="${wi}" data-o="${op.id}"/>`;
  }
  if(fl.ref){const r=rOf(fl,fl.ref.r);if(r?.pts[fl.ref.k]){const p=X(r.pts[fl.ref.k]);o+=`<path d="M${p[0]-13} ${p[1]}h26M${p[0]} ${p[1]-13}v26" style="stroke:var(--calc);stroke-width:3"/><circle cx="${p[0]}" cy="${p[1]}" r="7" style="fill:none;stroke:var(--calc);stroke-width:3"/>`}}
+ if(fl.tr&&V.mode==='poly'){const T=fl.tr,p=trPts(T),h=trHead(T);T.ws.forEach((w,i)=>{const u=unit(sub(p[i+1],p[i])),m=X([(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2]),k=17*T.dir;o+=ln(p[i],p[i+1],`stroke:var(--${w.len==null?'open':'ink'});stroke-width:5;stroke-linecap:round;${w.len==null?'stroke-dasharray:9 8':''}`);t+=txt([m[0]-u[1]*k,m[1]+u[0]*k],w.len==null?'?':f(w.len),14,rotOf(u))});
+  const a=((h.at(-1)??0)+(T.ws.length?T.turn:0))*R,d=[Math.cos(a),Math.sin(a)],e=X(p.at(-1)),z=[e[0]+d[0]*64,e[1]+d[1]*64];o+=`<circle cx="${X(p[0])[0]}" cy="${X(p[0])[1]}" r="9" style="fill:var(--bg);stroke:var(--ink);stroke-width:4"/><path d="M${e[0]+d[0]*10} ${e[1]+d[1]*10}L${z}M${z[0]-d[0]*14-d[1]*9} ${z[1]-d[1]*14+d[0]*9}L${z}L${z[0]-d[0]*14+d[1]*9} ${z[1]-d[1]*14-d[0]*9}" style="fill:none;stroke:var(--acc);stroke-width:5;stroke-linecap:round;stroke-linejoin:round"/>`}
  if(V.mode==='draw')o+=`<polyline points="${[...V.sk,...(stroke||[])].map(pp).join(' ')}" style="fill:none;stroke:var(--acc);stroke-width:4;stroke-linejoin:round;stroke-linecap:round"/>`+(V.sk[0]?`<circle cx="${X(V.sk[0])[0]}" cy="${X(V.sk[0])[1]}" r="9" style="fill:var(--bg);stroke:var(--acc);stroke-width:4"/>`:'');
  sv.innerHTML=g+hit.replace(/<polygon.*$/s,'')+`<g style="pointer-events:none">${o}</g>`+t+(hit.match(/<polygon.*$/s)?.[0]||'');
  $('hint').innerHTML=V.mode==='draw'&&!V.sk.length&&!stroke?'<b>Hier zeichnen</b>':'';
 }
 const center=p=>{const b=bbox(p);let best=[-1];for(let i=1;i<10;i++)for(let j=1;j<10;j++){const q=[b[0]+(b[2]-b[0])*i/10,b[1]+(b[3]-b[1])*j/10];if(!inside(p,q))continue;let d=1e9;p.forEach((a,k)=>d=Math.min(d,segD(q,a,p[(k+1)%p.length])));d-=dist(q,[(b[0]+b[2])/2,(b[1]+b[3])/2])*.05;if(d>best[0])best=[d,q]}return best[1]||p[0]};
 function fit(sel){
- const s=$('svg'),w=s.clientWidth,h=s.clientHeight,rs=sel?[sel]:F()?.rooms||[],i=P()?.floors.indexOf(F()),lo=P()?.floors[i-1],pts=rs.length?rs.flatMap(r=>r.pts):(lo?.rooms||[]).flatMap(r=>r.pts);if(!w)return;
+ const s=$('svg'),w=s.clientWidth,h=s.clientHeight,rs=sel?[sel]:F()?.rooms||[],i=P()?.floors.indexOf(F()),lo=P()?.floors[i-1],tr=V.mode==='poly'&&F()?.tr,pts=tr?[...trPts(tr),add(tr.o,[-.8,-.8]),add(tr.o,[2,2]),...trPts(tr).slice(-1).flatMap(q=>[add(q,[1.2,1.2]),add(q,[-1.2,-1.2])])]:rs.length?rs.flatMap(r=>r.pts):(lo?.rooms||[]).flatMap(r=>r.pts);if(!w)return;
  if(!pts.length){Z=45;OX=w*.15;OY=h*.15;return draw()}
  const q=bbox(pts),t=P().aw,m=[16,16,68,16],c=V.sel?.i!=null&&V.sel.k!=='corner'&&wall();if(c)[[0,-1],[1,-1],[0,1],[1,1]].forEach(([k,d],j)=>{if(c.n[k]*d>.3)m[j]+=chain().l.length?88:44});
  q[0]-=t;q[1]-=t;q[2]+=t;q[3]+=t;Z=Math.max(6,Math.min(140,(w-m[0]-m[2])/(q[2]-q[0]),(h-m[1]-m[3])/(q[3]-q[1])));OX=m[0]+(w-m[0]-m[2])/2-(q[0]+q[2])/2*Z;OY=m[1]+(h-m[1]-m[3])/2-(q[1]+q[3])/2*Z;draw()}
@@ -477,7 +538,7 @@ const up=e=>{pt.delete(e.pointerId);
  tap(g.d,toW(g.s))};
 sv.addEventListener('pointerup',up);sv.addEventListener('pointercancel',e=>{pt.delete(e.pointerId);stroke=null;drag=null;draw()});
 function tap(d,q){
- V.pend=null;if(d.t)return aim(d.t);const r=d.r&&rOf(F(),d.r);
+ if(V.mode==='poly'||V.mode==='pick'||V.pend&&F().tr)return;V.fresh=false;V.pend=null;if(d.t)return aim(d.t);const r=d.r&&rOf(F(),d.r);
  if(V.mode==='diag'){if(d.c==null||d.r!==V.sel.r)return say('Bitte eine Ecke des Raums antippen.');const c=+d.c,n=r.pts.length;if(V.d0==null){V.d0=c;return ui()}const x=Math.abs(c-V.d0);if(x<2||x===n-1)return say('Bitte eine gegenüberliegende Ecke antippen.');const a=V.d0;V.d0=null;V.mode='view';return mut(()=>{let k=r.diags.findIndex(y=>[y.a,y.b].includes(a)&&[y.a,y.b].includes(c));if(k<0)k=r.diags.push({a,b:c,len:null})-1;V.sel={k:'diag',r:r.id,d:k};V.tgt='diag'})}
  V.tgt=null;V.buf='';V.run=null;
  if(d.o)V.sel={k:'op',r:d.r,i:+d.w,o:d.o};
@@ -500,7 +561,7 @@ function closeSk(){
 const opNew=t=>({id:nid(),type:t,off:0,w:t==='f'?1.2:.885,h:t==='f'?1.2:2.01,brh:t==='f'?.9:0,hinge:'l',out:false,l:null,r:null,note:''});
 const newP=n=>({id:nid(),name:n,addr:'',client:'',note:'',aw:.365,iw:.115,qw:[.115,.175,.24,.3,.365],qt:[.76,.885,1.01],floors:[],changed:0,saved:0});
 const newF=n=>({id:nid(),name:n,h:2.5,slab:.25,rooms:[],joints:[],ref:null});
-const openF=id=>{V.fid=id;V.scr='edit';V.sel=V.tgt=V.run=V.pend=null;V.mode='view';V.sk=[];ui();fit()};
+const openF=id=>{V.fid=id;V.scr='edit';V.sel=V.tgt=V.run=V.pend=null;V.fresh=false;V.mode=F()?.tr?'poly':'view';V.sk=[];ui();fit()};
 const addF=n=>{const p=P(),x=newF(n);mark();x.h=p.floors.at(-1)?.h??2.5;const i=p.floors.findIndex(q=>rank(q.name)>rank(n));p.floors.splice(i<0?p.floors.length:i,0,x);touch();openF(x.id)};
 function nib(out){ // Vorsprung/Nische: Wand in fünf Stücke teilen, Gesamtmaß bleibt als feste Strecke erhalten
  const r=rm(),w=wall(),i=V.sel.i,n=r.pts.length,m=Math.max(.35,Math.min(w.L-.35,V.sel.at??w.L/2));if(w.L<1)return say('Die Wand ist dafür zu kurz.');
@@ -516,9 +577,14 @@ const A={
  df(){mut(()=>{P().floors=P().floors.filter(x=>x!==F());V.fid=null;V.scr='proj'});say('Geschoss gelöscht. „Rückgängig“ holt es zurück.')},
  fu(){mv(1)},fd(){mv(-1)},load(){$('file').click()},demo,
  draw(){V.mode='draw';V.sel=V.tgt=null;V.sk=[];ui()},redraw(){V.sk=[];ui()},close(){if(V.sk.length<3)return say('Bitte erst mindestens drei Wände zeichnen.');closeSk()},cancel(){V.mode='view';V.sk=[];V.d0=null;ui()},
- pend(i){const o=V.pend.opts[+i];V.pend=null;o[1]();V.tgt=null;layout(F());touch();ui()},
+ pend(i){const o=V.pend.opts[+i];V.pend=null;if(F().tr)mark();o[1]();V.tgt=null;if(F().tr)V.mode='poly';layout(F());touch();ui();if(V.fresh||F().tr)fit()},
  under(){V.under=!V.under;ui()},copyf(){const lo=P().floors[P().floors.indexOf(F())-1];mut(()=>{const m={};F().rooms=structuredClone(lo.rooms).map(r=>{const o=r.id;r.id=m[o]=nid();r.h=null;r.diags=[];r.walls.forEach(w=>{w.len=null;w.min=null;w.ops=[]});return r});F().joints=structuredClone(lo.joints).map(j=>({...j,a:m[j.a],b:m[j.b]}));lo.ref??={r:lo.rooms[0].id,k:0};F().ref={r:m[lo.ref.r],k:lo.ref.k}});fit();say('Räume übernommen. Die Maße gelten noch als offen.')},
- or(i){V.sel={k:'room',r:i};V.tgt=null;ui()},desel(){V.sel=V.tgt=null;ui();fit()},toroom(){V.sel={k:'room',r:V.sel.r};V.tgt=null;ui()},towall(){V.sel={k:'wall',r:V.sel.r,i:V.sel.i};V.tgt=null;ui()},
+ or(i){V.sel={k:'room',r:i};V.tgt=null;ui()},desel(){V.sel=V.tgt=null;V.fresh=false;ui();fit()},
+ pick(){V.mode='pick';V.sel=V.tgt=null;ui()},pr(){trStart('r')},pp(){trStart('p')},again(){V.fresh=false;trStart(DB.last||'r')},nm(n){mut(()=>{const r=rm();if(r.name!==n){r.name='';r.name=freeName(n)}})},
+ tr(){mut(()=>{F().tr.turn=90});fit()},tl(){mut(()=>{F().tr.turn=-90});fit()},ts(){V.tgt='tang';V.buf='';ui()},
+ d1(){trDir(1)},d0(){trDir(-1)},tflip(){trDir(-F().tr.dir)},trc(){trAsk();ui();fit()},
+ topen(){mark();trAdd({len:null,src:''});if(F().tr)V.tgt='tmin';touch();ui();fit();say('Wand bleibt offen und wird später berechnet. Ein Teilmaß ist freiwillig, mit „Letzte zurück“ geht es wieder weg.',4500)},
+ trpop(){mark();const t=F().tr,w=t.ws.pop();if(w)t.turn=t.ws.length?w.turn:90*t.dir;V.tgt='tr';touch();ui();fit()},trx(){mark();delete F().tr;V.mode='view';V.tgt=null;touch();ui();fit()},toroom(){V.sel={k:'room',r:V.sel.r};V.tgt=null;ui()},towall(){V.sel={k:'wall',r:V.sel.r,i:V.sel.i};V.tgt=null;ui()},
  diag(){V.mode='diag';V.d0=null;V.tgt=null;ui()},td(){aim('diag')},dd(){mut(()=>{const r=rm();r.diags.splice(V.sel.d,1);solve(r);V.sel={k:'room',r:r.id};V.tgt=null})},
  rot(){mut(()=>{const r=rm(),b=bbox(r.pts),c=[(b[0]+b[2])/2,(b[1]+b[3])/2];r.pts=r.pts.map(q=>[c[0]-(q[1]-c[1]),c[1]+(q[0]-c[0])]);F().joints=F().joints.filter(j=>j.a!==r.id&&j.b!==r.id)})},
  dr(){mut(()=>{F().rooms=F().rooms.filter(x=>x!==rm());V.sel=V.tgt=null});say('Raum gelöscht. „Rückgängig“ holt ihn zurück.')},
@@ -533,13 +599,14 @@ const A={
  async bak(){const p=P();if(await file(p.name+' '+new Date().toLocaleDateString('sv'),'json',JSON.stringify({app:'aufmass',v:2,project:p}))){p.saved=Date.now();save();ui()}},
  scan,bye(){ble.want=false;ble.dev?.gatt.disconnect()},btx(){V.bt=false;ui()},cplog(){navigator.clipboard?.writeText(ble.log.join('\n')).then(()=>say('Protokoll kopiert.'),()=>say('Kopieren nicht erlaubt.'))}
 };
+const trDir=d=>{const t=F().tr;if(t.dir===d)return;mark();t.dir=d;t.turn=-t.turn;t.ws.forEach(w=>w.turn=-w.turn);DB.dir=d;touch();ui();fit()};
 const mv=d=>{const l=P().floors,i=l.indexOf(F()),j=i+d;if(l[j])mut(()=>{[l[i],l[j]]=[l[j],l[i]]})};
 function addO(t){mut(()=>{const w=wall(),o=opNew(t),L=w.L;o.w=Math.min(o.w,L*.8);let x=(V.sel.at??L/2)-o.w/2;o.off=Math.max(0,Math.min(L-o.w,Math.round(x*100)/100));w.w.ops.push(o);V.sel={k:'op',r:V.sel.r,i:V.sel.i,o:o.id};V.tgt='w'})}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(d.k)return key(d.k);if(d.f)return openF(d.f);if(d.t&&t.closest('#side'))return aim(d.t);if(d.a)return A[d.a](d.i)});
 $('side').addEventListener('change',e=>{const d=e.target.dataset,v=e.target.value.trim();const go=fn=>{mark();fn();touch();$('ttl').textContent=P().name;setTimeout(()=>{if(!document.activeElement?.matches('input,textarea'))ui()},200)};
  if(d.p)go(()=>{if(d.p==='qw'||d.p==='qt'){const l=nums(v);if(l.length)P()[d.p]=l}else if(v||d.p!=='name')P()[d.p]=v});if(d.r&&v)go(()=>rm()[d.r]=v);if(d.fl&&v)go(()=>F()[d.fl]=v);if(d.o)go(()=>{const o=curOp();if(o)o[d.o]=v})});
-$('undo').onclick=()=>{if(!hist.length)return;DB=JSON.parse(hist.pop());V.pend=V.run=V.tgt=null;V.mode='view';V.sk=[];if(!P()){V.scr='list'}else if(V.scr==='edit'&&!F())V.scr='proj';if(V.sel){const r=F()&&rm();if(!r||V.sel.i>=r.walls.length||V.sel.d>=r.diags.length||V.sel.k==='op'&&!curOp())V.sel=null}save();ui()};
+$('undo').onclick=()=>{if(!hist.length)return;DB=JSON.parse(hist.pop());V.pend=V.run=V.tgt=null;V.fresh=false;V.mode=V.scr==='edit'&&F()?.tr?'poly':'view';V.sk=[];if(!P()){V.scr='list'}else if(V.scr==='edit'&&!F())V.scr='proj';if(V.sel){const r=F()&&rm();if(!r||V.sel.i>=r.walls.length||V.sel.d>=r.diags.length||V.sel.k==='op'&&!curOp())V.sel=null}if(V.mode==='poly')V.sel=null;save();ui();if(V.mode==='poly')fit()};
 $('back').onclick=()=>{if(V.bt)V.bt=false;else if(V.scr==='edit'){V.scr='proj';V.mode='view';V.sk=[]}else V.scr='list';V.sel=V.tgt=V.run=V.pend=null;ui()};
 $('bt').onclick=()=>{V.bt=!V.bt;ui()};
 let kb='',k0=0;document.addEventListener('keydown',e=>{
@@ -587,7 +654,7 @@ async function lost(){log('Verbindung getrennt');if(!ble.want)return btUI('Disto
 
 /* --- Start --- */
 let wl;const wake=async()=>{try{if(document.visibilityState==='visible'&&!framed)wl=await navigator.wakeLock?.request('screen')}catch{}};document.addEventListener('visibilitychange',wake);wake();
-if(!framed&&location.protocol==='https:'||location.hostname==='localhost'){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);navigator.serviceWorker?.register('sw.js').catch(()=>{})}
+if(!framed&&location.protocol==='https:'||location.hostname==='localhost'){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);navigator.serviceWorker?.register('sw.js').then(g=>g.addEventListener('updatefound',()=>{const n=g.installing;n?.addEventListener('statechange',()=>{if(n.state==='installed'&&navigator.serviceWorker.controller)say('Neue Version geladen. Sie startet, wenn du die App schließt und neu öffnest.',7000)})})).catch(()=>{})}
 let rw=0;new ResizeObserver(()=>{const w=sv.clientWidth;if(w&&w!==rw){rw=w;fit()}else{draw();keep()}}).observe(sv);
 ui();
 }
