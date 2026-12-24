@@ -390,7 +390,7 @@ function listPage(){
  return(DB.projects.length?'':'<h2>Erstes Projekt anlegen</h2><p class="mut">Danach Geschosse anlegen, Räume skizzieren und messen.</p>')+
  `<label>Projektname<input id="np" placeholder="z. B. Nutzungsänderung Hauptstraße 5"></label>${b('Projekt anlegen','np','p')}`+
  DB.projects.map(p=>b(`<span>${esc(p.name)}<small>${p.floors.map(x=>esc(x.name)).join(', ')||'noch kein Geschoss'}</small></span><span>›</span>`,'op','li',p.id)).join('')+
- `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+'<p class="mut">Version 1.1.1</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
+ `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+(DB.projects.length?b('Speichern und App schließen','quit'):'')+'<p class="mut">Version 1.1.2</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
 }
 const PRE=['KG','EG','1. OG','2. OG','DG'],rank=n=>({KG:-1,EG:0,DG:90})[n]??(parseInt(n)||50);
 function projPage(){
@@ -399,7 +399,7 @@ function projPage(){
  `<p class="mut">Geschoss hinzufügen</p><div class="row q">${PRE.filter(n=>!p.floors.some(x=>x.name===n)).map(n=>b(n,'nf','',n)).join('')}</div><div class="row"><input id="nf" placeholder="Eigener Name, z. B. Anbau" style="flex:3 1 180px">${b('Anlegen','nfo')}</div>
  <h3>Übliche Wandstärken</h3><div class="chips">${chip('paw','Außenwand',f(p.aw))}${chip('piw','Innenwand',f(p.iw))}</div>${quick('paw',p.qw)}${quick('piw',p.qw)}${pad()}
  <h3>Ausgabe</h3><div class="row">${b('IFC für ELITECAD','ifc','p')}</div>${levels(p).some((l,i)=>!l.ok&&p.floors[i].rooms.length)?'<p class="warn">Für die Lage der Geschosse übereinander fehlt noch der Bezugspunkt: in jedem Geschoss dieselbe Hausecke antippen und „Als Bezugspunkt“ wählen.</p>':''}
- <h3>Sicherung</h3><p class="${due?'warn':'mut'}">${p.saved?'Zuletzt gesichert: '+new Date(p.saved).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})+(due?'. Seitdem gibt es Änderungen.':'.'):'Noch nie gesichert. Die Daten liegen nur auf diesem Gerät.'}</p>${b('Sicherungsdatei speichern','bak')}
+ <h3>Sicherung</h3><p class="${due?'warn':'mut'}">${p.saved?'Zuletzt gesichert: '+new Date(p.saved).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})+(due?'. Seitdem gibt es Änderungen.':'.'):'Noch nie gesichert. Die Daten liegen nur auf diesem Gerät.'}</p><div class="row">${b('Sicherungsdatei speichern','bak')}${b('Speichern und App schließen','quit')}</div>
  <details><summary>Projektdaten und Schnellwahl</summary><label>Name<input data-p="name" value="${esc(p.name)}"></label><label>Adresse<input data-p="addr" value="${esc(p.addr)}"></label><label>Bauherr<input data-p="client" value="${esc(p.client)}"></label><label>Notizen<textarea data-p="note" rows="3">${esc(p.note)}</textarea></label>
  <label>Schnellwahl Wandstärken (m, mit Leerzeichen getrennt)<input data-p="qw" value="${p.qw.map(f).join(' ')}"></label><label>Schnellwahl Türbreiten (m)<input data-p="qt" value="${p.qt.map(f).join(' ')}"></label>${b('Projekt löschen','dp')}</details>`;
 }
@@ -596,10 +596,14 @@ const A={
  next(){const r=rm(),n=r.walls.length,st=state(r).st;let k=(V.sel.i+1)%n;for(let j=0;j<n;j++){const x=(V.sel.i+1+j)%n;if(st[x]==='n'){k=x;break}}V.sel={k:'wall',r:r.id,i:k};V.tgt='len';ui()},
  run(){const{l}=chain(),t=[];l.forEach(q=>{t.push({t:`Linke Ecke bis Anfang ${TY[q.o.type]}`},{t:`Linke Ecke bis Ende ${TY[q.o.type]}`})});t.push({t:'Linke Ecke bis rechte Ecke'});V.run={steps:t,k:0,vals:[]};V.tgt='run';V.buf='';ui()},
  ifc(){const p=P(),n=p.floors.reduce((s,x)=>s+x.rooms.length,0);if(!n)return say('Es gibt noch keinen Raum.');const o=p.floors.reduce((s,x)=>s+x.rooms.reduce((a,r)=>a+state(r).st.filter(q=>q==='n').length,0),0);file(p.name,'ifc',ifc(p));if(o)say(`Achtung: ${o} Wände haben noch kein Maß und sind nur aus der Skizze.`,6000)},
- async bak(){const p=P();if(await file(p.name+' '+new Date().toLocaleDateString('sv'),'json',JSON.stringify({app:'aufmass',v:2,project:p}))){p.saved=Date.now();save();ui()}},
+ async bak(){if(await backup(P()))ui()},
+ async quit(){save();const l=DB.projects.filter(p=>p.floors.some(x=>x.rooms.length||x.tr)&&(p.changed||0)>(p.saved||0));let ok=!bad;for(const p of l){if(!await backup(p))ok=false;await new Promise(r=>setTimeout(r,500))}ui();
+  if(!ok)return say('Die Sicherungsdatei wurde nicht gespeichert. Die App bleibt offen.',7000);
+  setTimeout(()=>{window.close();setTimeout(()=>say(l.length?'Alles gesichert. Du kannst die App jetzt wegwischen.':'Alles war schon gesichert. Du kannst die App jetzt wegwischen.',8000),400)},900)},
  scan,bye(){ble.want=false;ble.dev?.gatt.disconnect()},btx(){V.bt=false;ui()},cplog(){navigator.clipboard?.writeText(ble.log.join('\n')).then(()=>say('Protokoll kopiert.'),()=>say('Kopieren nicht erlaubt.'))}
 };
 const trDir=d=>{const t=F().tr;if(t.dir===d)return;mark();t.dir=d;t.turn=-t.turn;t.ws.forEach(w=>w.turn=-w.turn);DB.dir=d;touch();ui();fit()};
+const backup=async p=>{if(!await file(p.name+' '+new Date().toLocaleDateString('sv'),'json',JSON.stringify({app:'aufmass',v:2,project:p})))return false;p.saved=Date.now();save();return true};
 const mv=d=>{const l=P().floors,i=l.indexOf(F()),j=i+d;if(l[j])mut(()=>{[l[i],l[j]]=[l[j],l[i]]})};
 function addO(t){mut(()=>{const w=wall(),o=opNew(t),L=w.L;o.w=Math.min(o.w,L*.8);let x=(V.sel.at??L/2)-o.w/2;o.off=Math.max(0,Math.min(L-o.w,Math.round(x*100)/100));w.w.ops.push(o);V.sel={k:'op',r:V.sel.r,i:V.sel.i,o:o.id};V.tgt='w'})}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
