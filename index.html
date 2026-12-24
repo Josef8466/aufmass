@@ -32,7 +32,7 @@ body.page #main{grid-template:minmax(0,1fr)/minmax(0,1fr)}body.page #view{displa
 h2{font-size:21px;margin:0 0 6px;line-height:1.2}h3{font-size:16px;margin:18px 0 6px}p{margin:4px 0 10px}.mut{color:var(--mut);font-size:14px}
 .row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}.row>*{flex:1 1 90px}.q>*{flex:0 1 auto;min-height:44px;padding:6px 12px}
 .chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:6px;margin:8px 0}
-.chip{text-align:left;padding:6px 10px;line-height:1.25}.chip small{display:block;font-weight:400;color:var(--mut);font-size:13px}.chip b{font-size:18px;font-variant-numeric:tabular-nums}.chip.act{border:2px solid var(--acc);background:var(--sel);padding:5px 9px}.chip.c b{color:var(--calc)}
+.chip{text-align:left;padding:6px 10px;line-height:1.25}.chip small{display:block;font-weight:400;color:var(--mut);font-size:13px}.chip b{font-size:18px;font-variant-numeric:tabular-nums}.chip.act{border:2px solid var(--acc);background:var(--sel);padding:5px 9px}.chip.c b{color:var(--calc)}.chip.cur{border-color:var(--acc)}
 .pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.pad button{font-size:21px;min-height:46px;padding:0}.pad .ok{grid-row:span 3;font-size:18px}
 #disp{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:10px;border:2px solid var(--acc);border-radius:8px;padding:6px 12px;min-height:50px}#disp span{font-size:14px;color:var(--mut)}#disp b{font-size:26px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .warn{background:var(--sel);border-radius:8px;padding:9px 12px;font-size:15px;margin:8px 0}
@@ -125,6 +125,7 @@ function state(r){
   let h=0,v=0;r.walls.forEach((w,i)=>{const a=((Math.round(Math.atan2(W(r,i).u[1],W(r,i).u[0])/R/90)%4)+4)%4,l=w.len??W(r,i).L;if(a===0)h+=l;if(a===2)h-=l;if(a===1)v+=l;if(a===3)v-=l});
   const d=Math.max(Math.abs(h),Math.abs(v));warn.push(`Gegenüberliegende Wände gehen um ${f(d)} m nicht auf, Ecke ${dk+1} hätte dann ${f1(cornerAngle(r,dk))}°. Maß prüfen, oder bei schiefem Raum eine Diagonale messen.`)}
  r.walls.forEach((w,i)=>{const L=W(r,i).L;if(w.min!=null&&w.len==null&&st[i]==='c'&&L<w.min-.005)warn.push(`Wand ${i+1}: berechnet ${f(L)} m, das Teilmaß ist aber schon ${f(w.min)} m.`);
+  (w.cuts||[]).forEach(c=>{if(c.x>L-.03)warn.push(`Wand ${i+1}: Der Teilungspunkt bei ${f(c.x)} m liegt hinter dem Wandende.`);else{const o=w.ops.find(o=>o.off<c.x-.002&&o.off+o.w>c.x+.002);if(o)warn.push(`Wand ${i+1}: ${TY[o.type]} liegt auf dem Teilungspunkt bei ${f(c.x)} m.`)}});
   w.ops.forEach(o=>{if(o.off<-.002||o.off+o.w>L+.002)warn.push(`Wand ${i+1}: ${TY[o.type]} ragt über das Wandende hinaus.`);else if(o.l!=null&&o.r!=null&&Math.abs(o.l+o.w+o.r-L)>.002)warn.push(`Wand ${i+1}: Maßkette geht um ${f(Math.abs(o.l+o.w+o.r-L))} m nicht auf.`)});
   const s=[...w.ops].sort((a,b)=>a.off-b.off);s.forEach((o,k)=>{if(k&&s[k-1].off+s[k-1].w>o.off+.002)warn.push(`Wand ${i+1}: Öffnungen überschneiden sich.`)})});
  return{st,warn,done:!st.includes('n'),skew:r.diags.some(d=>d.len!=null)};
@@ -183,6 +184,14 @@ function pairs(F){
 }
 const sharesOf=(ps,r,i)=>ps.flatMap(p=>p.a===r&&p.i===i?[{s:p.s,e:p.e,t:p.t,o:p.b,j:p.j,p}]:p.b===r&&p.j===i?[{s:p.sb,e:p.eb,t:p.t,o:p.a,j:p.i,p}]:[]).sort((x,y)=>x.s-y.s);
 const thick=(P,w)=>w.t??(w.kind==='i'?P.iw:P.aw);
+// Von Hand geteilte Wand: w.cuts=[{x,kind,t}], x ab linker Ecke; der erste Abschnitt nutzt kind/t der Wand selbst
+const secs=(P,w,L)=>[{x:0,q:w,k:0},...(w.cuts||[]).map((q,j)=>({x:q.x,q,k:j+1})).filter(c=>c.x>.03&&c.x<L-.03)].map((c,i,l)=>({s:c.x,e:l[i+1]?.x??L,t:thick(P,c.q),ext:c.q.kind!=='i',k:c.k,q:c.q}));
+// Stücke einer Wand mit eigener Stärke: gemeinsame Stücke (g) und eigene Abschnitte (s)
+function pieces(F,P,r,i){
+ const L=W(r,i).L,w=r.walls[i],sh=sharesOf(pairs(F),r,i),out=[];let c=0;
+ const gap=(a,e)=>{if(e-a<(sh.length?.4:.02))return;for(const q of secs(P,w,L)){const s=Math.max(a,q.s),z=Math.min(e,q.e);if(z-s<.03)continue;const o=out.find(x=>x.id==='s'+q.k);o?o.rg.push([s,z]):out.push({id:'s'+q.k,q:q.q,t:q.t,ext:q.ext,rg:[[s,z]]})}};
+ sh.forEach((x,k)=>{gap(c,x.s);out.push({id:'g'+k,sh:x,t:x.t,rg:[[x.s,x.e]]});c=Math.max(c,x.e)});gap(c,L);return out;
+}
 function snapRoom(F,P,r,tol){ // sucht die beste Andockstelle; liefert joint oder null
  let best=null;for(const o of F.rooms){if(o===r)continue;o.walls.forEach((_,i)=>r.walls.forEach((_,j)=>{
   const A=W(o,i),B=W(r,j);if(dot(A.u,B.u)>-.96)return;const m=[(B.a[0]+B.b[0])/2,(B.a[1]+B.b[1])/2],g=dot(sub(m,A.a),A.n),d=Math.abs(g-P.iw);if(d>tol)return;
@@ -200,11 +209,11 @@ function opsOn(ps,r,i){
 function bodies(F,P){
  const ps=pairs(F),out=[],rh=r=>r.h??F.h;
  const at=(r,i,end)=>{i=(i+r.walls.length)%r.walls.length;const w=W(r,i),sh=sharesOf(ps,r,i),x=end==='S'?sh.find(q=>q.s<.25):sh.findLast(q=>q.e>w.L-.25);
-  if(!x)return{t:thick(P,w.w),sc:w.w.kind==='i'?.5:2};const O=W(x.o,x.j),k=end==='S'?dot(sub(O.b,w.a),w.u)<-.05:dot(sub(O.a,w.a),w.u)>w.L+.05;return{t:x.t,sc:k?1:0}};
+  if(!x){const q=secs(P,w.w,w.L).at(end==='S'?0:-1);return{t:q.t,sc:q.ext?2:.5}}const O=W(x.o,x.j),k=end==='S'?dot(sub(O.b,w.a),w.u)<-.05:dot(sub(O.a,w.a),w.u)>w.L+.05;return{t:x.t,sc:k?1:0}};
  const cut=(b,q,d)=>{const k=crs(b.u,d);if(Math.abs(k)<.2){const s=dot(sub(q,b.base),b.u);return[s,s]}return[crs(sub(q,b.base),d)/k,crs(sub(sub(q,b.base),[b.n[0]*b.t,b.n[1]*b.t]),d)/k]};
  for(const r of F.rooms)r.walls.forEach((ww,i)=>{
-  const w=W(r,i),n=r.walls.length,sh=sharesOf(ps,r,i),segs=[];let c=0;const tw=thick(P,ww);
-  const rest=(s,e,p,q)=>{if(p&&convex(p.o,p.j))s+=at(p.o,p.j-1,'E').t;if(q&&convex(q.o,(q.j+1)%q.o.walls.length))e-=at(q.o,q.j+1,'S').t;if(e-s>.03)segs.push({s,e,t:tw,ext:ww.kind!=='i',src:[r.id+':'+i],a:!p,z:!q,h:rh(r)})};
+  const w=W(r,i),n=r.walls.length,sh=sharesOf(ps,r,i),segs=[];let c=0;const sc=secs(P,ww,w.L);
+  const rest=(s,e,p,q)=>{if(p&&convex(p.o,p.j))s+=at(p.o,p.j-1,'E').t;if(q&&convex(q.o,(q.j+1)%q.o.walls.length))e-=at(q.o,q.j+1,'S').t;if(e-s>.03)sc.forEach(k=>{const x=Math.max(s,k.s),y=Math.min(e,k.e);if(y-x>.001)segs.push({s:x,e:y,t:k.t,ext:k.ext,src:[r.id+':'+i],a:!p&&x===s,z:!q&&y===e,h:rh(r)})})};
   sh.forEach((x,k)=>{if(x.s-c>.02)rest(c,x.s,sh[k-1],x);if(x.p.a===r&&x.p.i===i)segs.push({s:x.s,e:x.e,t:x.t,ext:false,sh:true,src:[r.id+':'+i,x.o.id+':'+x.j],a:x.s<.02,z:x.e>w.L-.02,h:Math.max(rh(r),rh(x.o))});c=Math.max(c,x.e)});
   if(w.L-c>.02)rest(c,w.L,sh[sh.length-1],null);
   for(const g of segs){const b={base:w.a,u:w.u,n:w.n,t:g.t,ext:g.ext,sh:!!g.sh,src:g.src,h:g.h,s0:g.s,o0:g.s,s1:g.e,o1:g.e};
@@ -331,10 +340,18 @@ const TG={
  run:{l:()=>V.run.steps[V.run.k].t,g:()=>null,s(v,src){V.run.vals.push([v,src]);V.run.k++;if(V.run.k<V.run.steps.length)return'stay';const x=V.run.vals.map(q=>q[0]),r=rm(),w=wall();if(x.some((q,i)=>i&&q<=x[i-1])){say('Die Werte müssen von Ecke zu Ecke größer werden. Bitte neu messen.');V.run=null;return}
    const{l}=chain();TG.len.s(x.at(-1),V.run.vals.at(-1)[1]);l.forEach((q,k)=>{const a=x[2*k],b=x[2*k+1];if(q.own){q.o.w=b-a;q.o.off=q.o.l=a;q.o.r=null}else{const B=W(q.r,q.i);q.o.w=b-a;q.o.off=dot(sub(add(w.a,w.u,b),B.a),B.u);q.o.l=q.o.off;q.o.r=null}});V.run=null;say('Kette übernommen.')}}
 };
-const tg=k=>k?.startsWith('seg:')?{l:()=>{const n=chain().l.length,i=+k.slice(4);return i===0?'Abstand linke Ecke':i===n?'Abstand rechte Ecke':'Pfeiler zwischen den Öffnungen'},g:()=>chain().s.find(s=>s.k===+k.slice(4))?.v,s:v=>setSeg(+k.slice(4),v),zero:1}:TG[k];
+// Stück der gewählten Wand: über Zielfeld, sonst über die angetippte Stelle
+const pcs=()=>pieces(F(),P(),rm(),V.sel.i),multi=l=>l.length>1||!!wall().w.cuts?.length;
+const curPc=(l=pcs())=>{const t=V.tgt||'',id=t.startsWith('pc:')?t.slice(3):t.startsWith('cut:')?'s'+(+t.slice(4)+1):null,a=V.sel.at??0;return l.find(q=>q.id===id)||l.find(q=>q.rg.some(([s,e])=>a>=s-.001&&a<=e+.001))||l[0]};
+const pcName=q=>q?q.sh?'Gemeinsam':q.ext?'Außen':'Innen':'';
+const cutRange=j=>{const c=wall().w.cuts;return[(c[j-1]?.x??0)+.1,(c[j+1]?.x??wall().L)-.1]};
+const tgPc=id=>{const q=()=>pcs().find(x=>x.id===id);return{l:()=>q()?.sh?'Stärke gemeinsames Stück':'Stärke dieses Stücks',g:()=>q()?.t,max:3,s(v){const x=q();if(!x)return;V.sel.at=(x.rg[0][0]+x.rg[0][1])/2;if(!x.sh)x.q.t=v;else if(x.sh.p.jt)x.sh.p.jt.t=v;else say('Diese Stärke ergibt sich aus der Lage der beiden Räume.')}}};
+const tgCut=j=>({l:()=>'Linke Ecke bis Teilungspunkt',g:()=>wall().w.cuts?.[j]?.x,ok:v=>{const[a,z]=cutRange(j);return v>=a-1e-6&&v<=z+1e-6},s(v){wall().w.cuts[j].x=v},nx:()=>pcs().some(q=>q.id==='s'+(j+1))?'pc:s'+(j+1):null});
+const tg=k=>k?.startsWith('pc:')?tgPc(k.slice(3)):k?.startsWith('cut:')?tgCut(+k.slice(4)):k?.startsWith('seg:')?{l:()=>{const n=chain().l.length,i=+k.slice(4);return i===0?'Abstand linke Ecke':i===n?'Abstand rechte Ecke':'Pfeiler zwischen den Öffnungen'},g:()=>chain().s.find(s=>s.k===+k.slice(4))?.v,s:v=>setSeg(+k.slice(4),v),zero:1}:TG[k];
 function put(v,src){
  const k=V.tgt,t=tg(k);if(!t){say(`${f(v)} m gemessen. Erst eine Wand oder ein Maß antippen.`);return}
  const okv=t.raw?v>5&&v<355:(t.zero?v>=0:v>0)&&v<=(t.max||300);if(!okv){say('Dieser Wert passt hier nicht.');return}
+ if(t.ok&&!t.ok(v)){V.buf='';disp();say('Der Punkt muss mindestens 10 cm von Ecke und Nachbarpunkt entfernt sein.');return}
  if(k==='run'){mark();if(t.s(v,src)==='stay'){hist.pop();V.buf='';return ui()}V.tgt=null;layout(F());touch();return ui()}
  if(k==='tr'){mark();V.buf='';t.s(v,src);touch();ui();fit();if(navigator.vibrate)try{navigator.vibrate(35)}catch{}return}
  mark();V.buf='';t.s(v,src);if(!V.pend)V.tgt=typeof t.nx==='function'?t.nx():t.nx||null;if(F())layout(F());touch();ui();if(navigator.vibrate)try{navigator.vibrate(35)}catch{}
@@ -390,7 +407,7 @@ function listPage(){
  return(DB.projects.length?'':'<h2>Erstes Projekt anlegen</h2><p class="mut">Danach Geschosse anlegen, Räume skizzieren und messen.</p>')+
  `<label>Projektname<input id="np" placeholder="z. B. Nutzungsänderung Hauptstraße 5"></label>${b('Projekt anlegen','np','p')}`+
  DB.projects.map(p=>b(`<span>${esc(p.name)}<small>${p.floors.map(x=>esc(x.name)).join(', ')||'noch kein Geschoss'}</small></span><span>›</span>`,'op','li',p.id)).join('')+
- `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+(DB.projects.length?b('Speichern und App schließen','quit'):'')+'<p class="mut">Version 1.1.2</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
+ `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+(DB.projects.length?b('Speichern und App schließen','quit'):'')+'<p class="mut">Version 1.2</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
 }
 const PRE=['KG','EG','1. OG','2. OG','DG'],rank=n=>({KG:-1,EG:0,DG:90})[n]??(parseInt(n)||50);
 function projPage(){
@@ -427,7 +444,7 @@ function editPanel(){
  if(s.k==='corner')return`<h2>Ecke ${s.i+1}</h2><div class="chips">${chip('ang','Innenwinkel',f1(cornerAngle(r,s.i))+'°')}</div>${pad()}<div class="row">${b('Rechter Winkel','a90',r.ang[s.i]===null?'on':'')}${b('Winkel offen','afr',r.ang[s.i]==='f'?'on':'')}</div>
   ${b(fl.ref?.r===r.id&&fl.ref.k===s.i?'Ist Bezugspunkt':'Als Bezugspunkt','ref',fl.ref?.r===r.id&&fl.ref.k===s.i?'on':'')}<p class="mut">Der Bezugspunkt legt fest, wie die Geschosse übereinander liegen. In jedem Geschoss dieselbe Hausecke wählen.</p>${b('Zurück','desel')}`;
  if(s.k==='diag')return`<h2>Diagonale</h2>${warnBox(S.warn)}${pad()||b('Neu messen','td')}<div class="row">${b('Diagonale löschen','dd')}${b('Fertig','toroom','p')}</div>`;
- const w=W(r,s.i),c=chain(),sh=sharesOf(ps,r,s.i),full=sh.length&&sh.reduce((x,q)=>x+q.e-q.s,0)>w.L-.4;
+ const w=W(r,s.i),c=chain(),sh=sharesOf(ps,r,s.i),pl=pieces(fl,P(),r,s.i),mu=multi(pl),cp=curPc(pl),cuts=w.w.cuts||[],full=sh.length&&sh.reduce((x,q)=>x+q.e-q.s,0)>w.L-.4;
  if(s.k==='op'){const o=curOp();if(!o){V.sel={k:'wall',r:r.id,i:s.i};return editPanel()}const m=c.l.findIndex(q=>q.o===o),g=c.s.filter(q=>q.k!=null),lk=o.l!=null||o.r!=null;
   return`<h2>${TY[o.type]} in Wand ${s.i+1}</h2>${warnBox(S.warn.filter(t=>t.startsWith('Wand '+(s.i+1)+':')))}
   <div class="chips">${chip('w','Breite',f(o.w))}${chip('h','Höhe',f(o.h))}${o.type==='f'?chip('brh','BRH',f(o.brh)):''}${chip('seg:'+m,'links'+(o.l!=null?', fest':''),f(g[m].v),o.l!=null?'':'c')}${chip('seg:'+(m+1),'rechts'+(o.r!=null?', fest':''),f(g[m+1].v),o.r!=null?'':'c')}</div>
@@ -436,11 +453,13 @@ function editPanel(){
   <label>Bemerkung<input data-o="note" value="${esc(o.note)}"></label><div class="row">${lk?b('Lage lösen','unl'):''}${b('Löschen','do')}${b('Fertig','towall','p')}</div>${lk?'':'<p class="mut">Im Plan an der Wand entlang ziehen, die Maßkette läuft mit.</p>'}`}
  return`<h2>Wand ${s.i+1}, ${esc(r.name)}</h2>${warnBox(S.warn)}
  <div class="chips">${chip('len','Länge'+({m:w.w.src==='d'?', gemessen':', fest',c:', berechnet',n:', offen'})[S.st[s.i]],f(w.L),S.st[s.i]==='c'?'c':'')}
- ${full?chip('jt','Gemeinsame Wand',f(sh[0].t)):chip('t','Wandstärke',f(thick(P(),w.w)))}${!full&&sh.length?chip('jt','Gemeinsames Stück',f(sh[0].t)):''}${w.w.len==null?chip('min','Teilmaß',w.w.min!=null?f(w.w.min):'–'):''}${sh.some(q=>q.p.jt)?chip('off','Versatz',f(Math.abs(sh.find(q=>q.p.jt).p.jt.off))):''}</div>
- ${quick('t',P().qw)}${quick('jt',P().qw)}${pad()}
- ${full?'':`<div class="row">${b('Außenwand','kindA',w.w.kind!=='i'?'on':'')}${b('Innenwand','kindI',w.w.kind==='i'?'on':'')}</div>`}
+ ${mu?'':full?chip('jt','Gemeinsame Wand',f(sh[0].t)):chip('t','Wandstärke',f(thick(P(),w.w)))}${w.w.len==null?chip('min','Teilmaß',w.w.min!=null?f(w.w.min):'–'):''}${sh.some(q=>q.p.jt)?chip('off','Versatz',f(Math.abs(sh.find(q=>q.p.jt).p.jt.off))):''}</div>
+ ${mu?`<p class="mut" style="margin-bottom:0">Wandstärke je Stück, im Raum stehend von links nach rechts</p><div class="chips">${pl.map(q=>chip('pc:'+q.id,`${pcName(q)}, ${q.rg.map(([a,e])=>f(e-a)).join(' + ')} lang`,f(q.t),q===cp?'cur':'')).join('')}${cuts.map((c,j)=>chip('cut:'+j,`Punkt${cuts.length>1?' '+(j+1):''}, ab links`,f(c.x))).join('')}</div>`:''}
+ ${quick('t',P().qw)}${quick('jt',P().qw)}${V.tgt?.startsWith('pc:')?quick(V.tgt,P().qw):''}${pad()}
+ ${(mu?cp?.sh:full)?'':`<div class="row">${b('Außenwand','kindA',(mu&&cp?cp.q:w.w).kind!=='i'?'on':'')}${b('Innenwand','kindI',(mu&&cp?cp.q:w.w).kind==='i'?'on':'')}</div>`}
  <div class="row">${b('+ Fenster','addf')}${b('+ Tür','addt')}${b('+ Durchgang','addd')}</div>
  <div class="row">${c.l.length?b('Durchlaufend messen','run'):''}${w.w.len!=null?b('Maß löschen','dl'):''}${b('Vorsprung','nibi')}${b('Nische','nibo')}</div>
+ <div class="row">${b('Wand hier teilen','cut')}${cuts.length?b('Punkt löschen','uncut'):''}</div>
  <div class="row">${b('Nächste Wand','next','p')}${b('Fertig','desel')}</div>`;
 }
 function btPage(){
@@ -455,7 +474,7 @@ const ln=(a,c,st,x='')=>{const p=X(a),q=X(c);return`<line x1="${p[0].toFixed(1)}
 const txt=(q,t,s,rot=0,st='',hit='')=>{const w=String(t).length*s*.6+14;return`<g transform="translate(${q[0].toFixed(1)} ${q[1].toFixed(1)}) rotate(${rot.toFixed(1)})" ${hit?`data-t="${hit}" style="cursor:pointer"`:'style="pointer-events:none"'}>${hit?`<rect x="${-w/2}" y="${-s*.95}" width="${w}" height="${s*1.9}" rx="4" style="fill:${V.tgt===hit?'var(--sel)':'var(--bg)'};fill-opacity:.85"/>`:''}<text text-anchor="middle" dominant-baseline="central" style="font:600 ${s}px system-ui,sans-serif;fill:var(--ink);${st}">${esc(t)}</text></g>`};
 const rotOf=u=>{let a=Math.atan2(u[1],u[0])/R;if(a>90.5)a-=180;if(a<-89.5)a+=180;return a};
 function draw(){
- const sv=$('svg'),wd=sv.clientWidth,ht=sv.clientHeight,fl=F();if(!fl||!wd)return;let g='',o='',t='',hit='';
+ const sv=$('svg'),wd=sv.clientWidth,ht=sv.clientHeight,fl=F();if(!fl||!wd)return;let g='',o='',t='',hit='',ch='';
  let gs=Z;while(gs<22)gs*=5;let gr='';for(let x=((OX%gs)+gs)%gs;x<wd;x+=gs)gr+=`M${x.toFixed(1)} 0V${ht}`;for(let y=((OY%gs)+gs)%gs;y<ht;y+=gs)gr+=`M0 ${y.toFixed(1)}H${wd}`;g+=`<path d="${gr}" style="stroke:var(--grid);fill:none"/>`;
  const pf=P().floors,i0=pf.indexOf(fl),lo=pf[i0-1];
  if(lo&&V.under){const lv=levels(P()),d=lv[i0-1].ok&&lv[i0].ok&&fl.rooms.length?sub(lv[i0-1].d,lv[i0].d):[0,0];for(const c of bodies(lo,P()))g+=`<polygon points="${c.pts.map(q=>pp(add(q,d))).join(' ')}" style="fill:var(--open);opacity:.22"/>`}
@@ -468,13 +487,16 @@ function draw(){
    hit+=ln(q.a,q.b,'stroke:transparent;stroke-width:30',`data-r="${r.id}" data-w="${i}"`);
    const L=q.L*Z,rot=rotOf(q.u),m=X(add(q.a,q.u,q.L/2)),off=k=>[m[0]+q.n[0]*k,m[1]+q.n[1]*k];
    if(!se&&L>38)t+=txt(off(-14),S.st[i]==='n'?'?':f(q.L),13,rot,`fill:${col}`);
-   if(se){const c=chain(),tw=Math.max(thick(P(),w),...sharesOf(ps,r,i).map(x=>x.t))*Z,seg=c.s.length>0,d1=tw+24,d2=tw+(seg?66:24),D=(x,k)=>{const p=X(add(q.a,q.u,x));return[p[0]+q.n[0]*k,p[1]+q.n[1]*k]},li=(a,z,k)=>{const p=D(a,k),e=D(z,k);return`<path d="M${p}L${e}" style="stroke:var(--ink);stroke-width:1.2"/>`+[p,e].map(v=>`<circle cx="${v[0]}" cy="${v[1]}" r="2.6" style="fill:var(--ink)"/>`).join('')};
+   for(const c of secs(P(),w,q.L).slice(1)){const T0=Math.max(...secs(P(),w,q.L).map(x=>x.t)),a=add(q.a,q.u,c.s);o+=ln(add(a,q.n,-.06),add(a,q.n,T0+.06),'stroke:var(--ink);stroke-width:2')}
+   if(se&&s.k==='wall'){const pl=pcs(),cp=curPc(pl);if(multi(pl)){for(const[a,e]of cp?.rg||[])g+=`<polygon points="${[[a,0],[e,0],[e,cp.t],[a,cp.t]].map(([x,y])=>pp(add(add(q.a,q.u,x),q.n,y))).join(' ')}" style="fill:var(--acc);pointer-events:none"/>`;
+    (w.cuts||[]).forEach((c,j)=>{if(c.x>q.L)return;const p=X(add(q.a,q.u,c.x));o+=`<circle cx="${p[0]}" cy="${p[1]}" r="8" style="fill:var(--${V.tgt==='cut:'+j?'acc':'bg'});stroke:var(--ink);stroke-width:3"/>`;ch+=`<circle cx="${p[0]}" cy="${p[1]}" r="20" style="fill:transparent;cursor:grab" data-r="${r.id}" data-w="${i}" data-cut="${j}"/>`})}}
+   if(se){const c=chain(),tw=Math.max(...secs(P(),w,q.L).map(x=>x.t),...sharesOf(ps,r,i).map(x=>x.t))*Z,seg=c.s.length>0,d1=tw+24,d2=tw+(seg?66:24),D=(x,k)=>{const p=X(add(q.a,q.u,x));return[p[0]+q.n[0]*k,p[1]+q.n[1]*k]},li=(a,z,k)=>{const p=D(a,k),e=D(z,k);return`<path d="M${p}L${e}" style="stroke:var(--ink);stroke-width:1.2"/>`+[p,e].map(v=>`<circle cx="${v[0]}" cy="${v[1]}" r="2.6" style="fill:var(--ink)"/>`).join('')};
     // Text immer lesbar: „über“ der Linie heißt in Leserichtung oben
     const up=Math.abs(rot)>89?[-1,0]:[Math.sin(rot*R),-Math.cos(rot*R)],T=(x,k,z,v,sz,st,h)=>{const p=D(x,k);return txt([p[0]+up[0]*z,p[1]+up[1]*z],v,sz,rot,st,h)};
     if(seg)for(const x of c.s){if(Math.abs(x.v)<.0005)continue;o+=li(x.s,x.s+x.v,d1);const mx=x.s+x.v/2;if(x.op){const me=V.sel.o===x.op.o.id;t+=T(mx,d1,11,f(x.v),14,'',me?'w':'')+T(mx,d1,-11,f(x.op.o.h),14,'',me?'h':'')}
       else{const lk=c.l[x.k]?.o.l!=null||c.l[x.k-1]&&x.k===c.l.length&&c.l[x.k-1].o.r!=null;t+=T(mx,d1,11,f(x.v),14,lk?'':'fill:var(--calc)','seg:'+x.k)}}
     o+=li(0,q.L,d2);t+=T(q.L/2,d2,11,S.st[i]==='n'?'?':f(q.L),15,`fill:${S.st[i]==='c'?'var(--calc)':'var(--ink)'}`,'len');
-    if(s.k==='wall'&&s.at!=null){const p=X(add(q.a,q.u,s.at));o+=`<circle cx="${p[0]}" cy="${p[1]}" r="8" style="fill:var(--bg);stroke:var(--acc);stroke-width:4"/>`}}
+    if(s.k==='wall'&&s.at!=null&&!V.tgt?.startsWith('cut:')&&!V.tgt?.startsWith('pc:')){const p=X(add(q.a,q.u,s.at));o+=`<circle cx="${p[0]}" cy="${p[1]}" r="8" style="fill:var(--bg);stroke:var(--acc);stroke-width:4"/>`}}
   });
   const c=X(center(r.pts)),bx=bbox(r.pts),sz=Math.max(9,Math.min(16,(bx[2]-bx[0])*Z*.75/Math.max(6,r.name.length*.6)));
   if(Math.min(bx[2]-bx[0],bx[3]-bx[1])*Z>60)t+=txt([c[0],c[1]-10],r.name,sz)+txt([c[0],c[1]+11],fa(area(r.pts))+' m²',14,0,'font-weight:400');
@@ -495,7 +517,7 @@ function draw(){
  if(fl.tr&&V.mode==='poly'){const T=fl.tr,p=trPts(T),h=trHead(T);T.ws.forEach((w,i)=>{const u=unit(sub(p[i+1],p[i])),m=X([(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2]),k=17*T.dir;o+=ln(p[i],p[i+1],`stroke:var(--${w.len==null?'open':'ink'});stroke-width:5;stroke-linecap:round;${w.len==null?'stroke-dasharray:9 8':''}`);t+=txt([m[0]-u[1]*k,m[1]+u[0]*k],w.len==null?'?':f(w.len),14,rotOf(u))});
   const a=((h.at(-1)??0)+(T.ws.length?T.turn:0))*R,d=[Math.cos(a),Math.sin(a)],e=X(p.at(-1)),z=[e[0]+d[0]*64,e[1]+d[1]*64];o+=`<circle cx="${X(p[0])[0]}" cy="${X(p[0])[1]}" r="9" style="fill:var(--bg);stroke:var(--ink);stroke-width:4"/><path d="M${e[0]+d[0]*10} ${e[1]+d[1]*10}L${z}M${z[0]-d[0]*14-d[1]*9} ${z[1]-d[1]*14+d[0]*9}L${z}L${z[0]-d[0]*14+d[1]*9} ${z[1]-d[1]*14-d[0]*9}" style="fill:none;stroke:var(--acc);stroke-width:5;stroke-linecap:round;stroke-linejoin:round"/>`}
  if(V.mode==='draw')o+=`<polyline points="${[...V.sk,...(stroke||[])].map(pp).join(' ')}" style="fill:none;stroke:var(--acc);stroke-width:4;stroke-linejoin:round;stroke-linecap:round"/>`+(V.sk[0]?`<circle cx="${X(V.sk[0])[0]}" cy="${X(V.sk[0])[1]}" r="9" style="fill:var(--bg);stroke:var(--acc);stroke-width:4"/>`:'');
- sv.innerHTML=g+hit.replace(/<polygon.*$/s,'')+`<g style="pointer-events:none">${o}</g>`+t+(hit.match(/<polygon.*$/s)?.[0]||'');
+ sv.innerHTML=g+hit.replace(/<polygon.*$/s,'')+`<g style="pointer-events:none">${o}</g>`+t+(hit.match(/<polygon.*$/s)?.[0]||'')+ch;
  $('hint').innerHTML=V.mode==='draw'&&!V.sk.length&&!stroke?'<b>Hier zeichnen</b>':'';
 }
 const center=p=>{const b=bbox(p);let best=[-1];for(let i=1;i<10;i++)for(let j=1;j<10;j++){const q=[b[0]+(b[2]-b[0])*i/10,b[1]+(b[3]-b[1])*j/10];if(!inside(p,q))continue;let d=1e9;p.forEach((a,k)=>d=Math.min(d,segD(q,a,p[(k+1)%p.length])));d-=dist(q,[(b[0]+b[2])/2,(b[1]+b[3])/2])*.05;if(d>best[0])best=[d,q]}return best[1]||p[0]};
@@ -525,21 +547,24 @@ sv.addEventListener('pointermove',e=>{
  if(stroke){const w=toW(q);if(dist(w,stroke.at(-1))*Z>3)stroke.push(w);return draw()}
  if(!drag)return;const D=sub(q,drag.s);if(!drag.mv){if(Math.hypot(...D)<8)return;drag.mv=true;start()}
  if(drag.op){const{o:op,w,x}=drag.op;const m=dot(D,w.u)/Z,L=w.L;let n=Math.max(0,Math.min(L-op.w,x+m));for(const y of w.w.ops)if(y!==op&&n<y.off+y.w&&n+op.w>y.off)n=x+m+op.w/2<y.off+y.w/2?y.off-op.w:y.off+y.w;op.off=Math.max(0,Math.min(L-op.w,Math.round(n*200)/200));return draw()}
+ if(drag.cut){const{c,w,x,lo,hi}=drag.cut;c.x=Math.max(lo,Math.min(hi,Math.round((x+dot(D,w.u)/Z)*100)/100));return draw()}
  if(drag.room){const r=drag.room;r.pts=drag.p0.map(p=>add(p,D,1/Z));const j=drag.j=snapRoom(F(),P(),r,18/Z);if(j)r.pts=placeBy(F(),j,j.a);return draw()}
  OX=drag.ox+D[0];OY=drag.oy+D[1];draw();
 });
 function start(){const d=drag.d,r=d.r&&rOf(F(),d.r);
+ if(d.cut!=null){mark();V.sel={k:'wall',r:r.id,i:+d.w,at:V.sel?.at};V.tgt='cut:'+d.cut;V.buf='';const w=W(r,+d.w),c=w.w.cuts[+d.cut],[lo,hi]=cutRange(+d.cut);drag.cut={c,w,x:c.x,lo,hi};return}
  if(d.o){const w=W(r,+d.w),o=w.w.ops.find(x=>x.id===d.o);if(o.l!=null||o.r!=null){say('Die Lage ist fest. Erst „Lage lösen“ antippen.');V.sel={k:'op',r:r.id,i:+d.w,o:o.id};V.tgt=null;ui();drag=null;return}mark();V.sel={k:'op',r:r.id,i:+d.w,o:o.id};V.tgt=null;drag.op={o,w,x:o.off};return}
  if(r&&V.sel?.k==='room'&&V.sel.r===r.id&&d.w==null&&d.c==null){mark();drag.room=r;drag.p0=r.pts;F().joints=F().joints.filter(j=>j.a!==r.id&&j.b!==r.id)}}
 const up=e=>{pt.delete(e.pointerId);
  if(stroke){const s=stroke;stroke=null;return addStroke(s)}
  const g=drag;drag=null;if(!g)return;
- if(g.mv){if(g.room){if(g.j)F().joints.push(g.j);layout(F());touch();say(g.j?'Angedockt: Die Wand gehört jetzt zu beiden Räumen.':'Verschoben.',1800)}else if(g.op){touch()}return ui()}
+ if(g.mv){if(g.room){if(g.j)F().joints.push(g.j);layout(F());touch();say(g.j?'Angedockt: Die Wand gehört jetzt zu beiden Räumen.':'Verschoben.',1800)}else if(g.op||g.cut){touch()}return ui()}
  tap(g.d,toW(g.s))};
 sv.addEventListener('pointerup',up);sv.addEventListener('pointercancel',e=>{pt.delete(e.pointerId);stroke=null;drag=null;draw()});
 function tap(d,q){
  if(V.mode==='poly'||V.mode==='pick'||V.pend&&F().tr)return;V.fresh=false;V.pend=null;if(d.t)return aim(d.t);const r=d.r&&rOf(F(),d.r);
  if(V.mode==='diag'){if(d.c==null||d.r!==V.sel.r)return say('Bitte eine Ecke des Raums antippen.');const c=+d.c,n=r.pts.length;if(V.d0==null){V.d0=c;return ui()}const x=Math.abs(c-V.d0);if(x<2||x===n-1)return say('Bitte eine gegenüberliegende Ecke antippen.');const a=V.d0;V.d0=null;V.mode='view';return mut(()=>{let k=r.diags.findIndex(y=>[y.a,y.b].includes(a)&&[y.a,y.b].includes(c));if(k<0)k=r.diags.push({a,b:c,len:null})-1;V.sel={k:'diag',r:r.id,d:k};V.tgt='diag'})}
+ if(d.cut!=null)return aim('cut:'+d.cut);
  V.tgt=null;V.buf='';V.run=null;
  if(d.o)V.sel={k:'op',r:d.r,i:+d.w,o:d.o};
  else if(d.w!=null){const w=W(r,+d.w),at=Math.max(0,Math.min(w.L,dot(sub(q,w.a),w.u)));const again=V.sel?.k==='wall'&&V.sel.r===d.r&&V.sel.i===+d.w;V.sel={k:'wall',r:d.r,i:+d.w,at};if(w.w.len==null&&!(again&&w.w.ops.length))V.tgt='len'}
@@ -566,7 +591,7 @@ const addF=n=>{const p=P(),x=newF(n);mark();x.h=p.floors.at(-1)?.h??2.5;const i=
 function nib(out){ // Vorsprung/Nische: Wand in fünf Stücke teilen, Gesamtmaß bleibt als feste Strecke erhalten
  const r=rm(),w=wall(),i=V.sel.i,n=r.pts.length,m=Math.max(.35,Math.min(w.L-.35,V.sel.at??w.L/2));if(w.L<1)return say('Die Wand ist dafür zu kurz.');
  mut(()=>{const d=out?.2:-.2,q=[m-.25,m+.25],P4=[add(w.a,w.u,q[0]),add(add(w.a,w.u,q[0]),w.n,d),add(add(w.a,w.u,q[1]),w.n,d),add(w.a,w.u,q[1])],ix=k=>k>i?k+4:k;
-  const mk=()=>({len:null,src:'',kind:w.w.kind,t:w.w.t,min:null,ops:[]}),five=[mk(),mk(),mk(),mk(),mk()];w.w.ops.forEach(o=>{const c=o.off+o.w/2;if(c<q[0])five[0].ops.push({...o,r:null});else if(c>q[1])five[4].ops.push({...o,off:o.off-q[1],l:null})});
+  const sc=secs(P(),w.w,w.L),mk=x=>{const z=sc.findLast(z=>z.s<=x).q;return{len:null,src:'',kind:z.kind,t:z.t,min:null,ops:[]}},five=[mk(0),mk(m),mk(m),mk(m),mk(q[1])];(w.w.cuts||[]).forEach(c=>{if(c.x<q[0])(five[0].cuts??=[]).push(c);else if(c.x>q[1])(five[4].cuts??=[]).push({...c,x:c.x-q[1]})});w.w.ops.forEach(o=>{const c=o.off+o.w/2;if(c<q[0])five[0].ops.push({...o,r:null});else if(c>q[1])five[4].ops.push({...o,off:o.off-q[1],l:null})});
   r.diags.forEach(x=>{x.a=ix(x.a);x.b=ix(x.b)});if(w.w.len!=null)r.diags.push({a:i,b:i===n-1?0:i+5,len:w.w.len});
   const fl=F();fl.joints=fl.joints.filter(j=>!((j.a===r.id&&j.ai===i)||(j.b===r.id&&j.bi===i)));fl.joints.forEach(j=>{if(j.a===r.id)j.ai=ix(j.ai);if(j.b===r.id)j.bi=ix(j.bi)});if(fl.ref?.r===r.id)fl.ref.k=ix(fl.ref.k);
   r.pts.splice(i+1,0,...P4);r.walls.splice(i,1,...five);r.ang.splice(i+1,0,null,null,null,null);V.sel={k:'wall',r:r.id,i:i+2};V.tgt='len'})}
@@ -589,7 +614,12 @@ const A={
  rot(){mut(()=>{const r=rm(),b=bbox(r.pts),c=[(b[0]+b[2])/2,(b[1]+b[3])/2];r.pts=r.pts.map(q=>[c[0]-(q[1]-c[1]),c[1]+(q[0]-c[0])]);F().joints=F().joints.filter(j=>j.a!==r.id&&j.b!==r.id)})},
  dr(){mut(()=>{F().rooms=F().rooms.filter(x=>x!==rm());V.sel=V.tgt=null});say('Raum gelöscht. „Rückgängig“ holt ihn zurück.')},
  a90(){mut(()=>{rm().ang[V.sel.i]=null;solve(rm())})},afr(){mut(()=>{rm().ang[V.sel.i]='f'})},ref(){mut(()=>F().ref={r:rm().id,k:V.sel.i});say('Bezugspunkt gesetzt.')},
- kindA(){mut(()=>wall().w.kind='a')},kindI(){mut(()=>wall().w.kind='i')},q(v){put(+v,'t')},
+ kindA(){setKind('a')},kindI(){setKind('i')},
+ cut(){const w=wall(),x=Math.round((V.sel.at??w.L/2)*100)/100,l=pcs();if(l.some(q=>q.sh&&x>q.rg[0][0]&&x<q.rg[0][1]))return say('Hier ist die gemeinsame Wand, die teilt die App selbst. Bitte die Wand neben dem Nachbarraum antippen.',5000);
+  const c=w.w.cuts||[];if([0,w.L,...c.map(q=>q.x)].some(q=>Math.abs(q-x)<.1))return say('Zu nah an der Ecke oder am nächsten Punkt. Bitte die Wand an der Stelle antippen, wo sie sich ändert.',5000);
+  mut(()=>{const q=secs(P(),w.w,w.L).find(q=>x>q.s&&x<q.e).q,n={x,kind:q.kind,t:q.t};w.w.cuts=[...c,n].sort((a,b)=>a.x-b.x);V.sel.at=x+.02;V.buf='';V.tgt='cut:'+w.w.cuts.indexOf(n)});say('Geteilt. Jetzt den Abstand von der linken Ecke messen, danach die Stärke rechts davon.',5000)},
+ uncut(){mut(()=>{const w=wall().w,a=V.sel.at??0;let j=V.tgt?.startsWith('cut:')?+V.tgt.slice(4):0;if(!V.tgt?.startsWith('cut:'))w.cuts.forEach((c,k)=>{if(Math.abs(c.x-a)<Math.abs(w.cuts[j].x-a))j=k});w.cuts.splice(j,1);V.tgt=null});say('Punkt gelöscht, das Stück links davon gilt weiter.')},
+q(v){put(+v,'t')},
  addf(){addO('f')},addt(){addO('t')},addd(){addO('d')},do(){mut(()=>{const w=wall().w;w.ops=w.ops.filter(o=>o!==curOp());V.sel={k:'wall',r:V.sel.r,i:V.sel.i};V.tgt=null})},
  hinge(){mut(()=>{const o=curOp();o.hinge=o.hinge==='r'?'l':'r'})},swing(){mut(()=>{const o=curOp();o.out=!o.out})},unl(){mut(()=>{const o=curOp();o.l=o.r=null})},
  dl(){mut(()=>{wall().w.len=null;V.tgt='len';solve(rm())})},nibi(){nib(false)},nibo(){nib(true)},
@@ -602,6 +632,7 @@ const A={
   setTimeout(()=>{window.close();setTimeout(()=>say(l.length?'Alles gesichert. Du kannst die App jetzt wegwischen.':'Alles war schon gesichert. Du kannst die App jetzt wegwischen.',8000),400)},900)},
  scan,bye(){ble.want=false;ble.dev?.gatt.disconnect()},btx(){V.bt=false;ui()},cplog(){navigator.clipboard?.writeText(ble.log.join('\n')).then(()=>say('Protokoll kopiert.'),()=>say('Kopieren nicht erlaubt.'))}
 };
+const setKind=k=>mut(()=>{const l=pcs(),q=multi(l)&&curPc(l);(q&&q.q||wall().w).kind=k});
 const trDir=d=>{const t=F().tr;if(t.dir===d)return;mark();t.dir=d;t.turn=-t.turn;t.ws.forEach(w=>w.turn=-w.turn);DB.dir=d;touch();ui();fit()};
 const backup=async p=>{if(!await file(p.name+' '+new Date().toLocaleDateString('sv'),'json',JSON.stringify({app:'aufmass',v:2,project:p})))return false;p.saved=Date.now();save();return true};
 const mv=d=>{const l=P().floors,i=l.indexOf(F()),j=i+d;if(l[j])mut(()=>{[l[i],l[j]]=[l[j],l[i]]})};
@@ -631,7 +662,7 @@ async function file(name,ext,data){
 const S=(v,z='')=>v==null?z:String(v).slice(0,2000),nn=v=>v==null||!isFinite(v)?null:+v;
 function clean(p){ // nur bekannte Felder übernehmen
  const m={},id=x=>m[x]??=nid();return{...newP(S(p.name,'Projekt')),addr:S(p.addr),client:S(p.client),note:S(p.note),aw:num(p.aw,.365),iw:num(p.iw,.115),qw:(p.qw||[]).map(Number).filter(x=>x>0),qt:(p.qt||[]).map(Number).filter(x=>x>0),changed:Date.now(),saved:Date.now(),
- floors:p.floors.map(q=>({...newF(S(q.name,'Geschoss')),h:num(q.h,2.5),slab:num(q.slab,.25),rooms:q.rooms.map(r=>{const n=r.pts.length;if(n<3||r.walls.length!==n)throw 0;return{id:id(r.id),name:S(r.name,'Raum'),h:nn(r.h),pts:r.pts.map(a=>[num(a[0]),num(a[1])]),ang:r.pts.map((_,i)=>r.ang[i]==='f'?'f':nn(r.ang[i])),diags:r.diags.filter(d=>r.pts[d.a]&&r.pts[d.b]).map(d=>({a:+d.a,b:+d.b,len:nn(d.len)})),use:'',walls:r.walls.map(w=>({len:nn(w.len),src:w.src==='d'?'d':w.src==='t'?'t':'',kind:w.kind==='i'?'i':'a',t:nn(w.t),min:nn(w.min),ops:w.ops.map(o=>({...opNew(TY[o.type]?o.type:'d'),off:num(o.off),w:num(o.w,1),h:num(o.h,1),brh:num(o.brh),hinge:o.hinge==='r'?'r':'l',out:!!o.out,l:nn(o.l),r:nn(o.r),note:S(o.note)}))}))}}),
+ floors:p.floors.map(q=>({...newF(S(q.name,'Geschoss')),h:num(q.h,2.5),slab:num(q.slab,.25),rooms:q.rooms.map(r=>{const n=r.pts.length;if(n<3||r.walls.length!==n)throw 0;return{id:id(r.id),name:S(r.name,'Raum'),h:nn(r.h),pts:r.pts.map(a=>[num(a[0]),num(a[1])]),ang:r.pts.map((_,i)=>r.ang[i]==='f'?'f':nn(r.ang[i])),diags:r.diags.filter(d=>r.pts[d.a]&&r.pts[d.b]).map(d=>({a:+d.a,b:+d.b,len:nn(d.len)})),use:'',walls:r.walls.map(w=>({len:nn(w.len),src:w.src==='d'?'d':w.src==='t'?'t':'',kind:w.kind==='i'?'i':'a',t:nn(w.t),min:nn(w.min),cuts:(w.cuts||[]).filter(c=>c.x>0).map(c=>({x:+c.x,kind:c.kind==='i'?'i':'a',t:nn(c.t)})).sort((a,b)=>a.x-b.x),ops:w.ops.map(o=>({...opNew(TY[o.type]?o.type:'d'),off:num(o.off),w:num(o.w,1),h:num(o.h,1),brh:num(o.brh),hinge:o.hinge==='r'?'r':'l',out:!!o.out,l:nn(o.l),r:nn(o.r),note:S(o.note)}))}))}}),
   joints:q.joints.map(j=>({a:id(j.a),ai:+j.ai,b:id(j.b),bi:+j.bi,off:num(j.off),t:num(j.t,.115),fl:j.fl==='s'||j.fl==='e'?j.fl:null})),ref:q.ref?{r:id(q.ref.r),k:+q.ref.k}:null}))}}
 $('file').onchange=async e=>{const x=e.target.files[0];e.target.value='';if(!x)return;try{const d=JSON.parse(await x.text()),p=clean(d.project);p.floors.forEach(layout);mark();DB.projects.unshift(p);save();V.pid=p.id;V.scr='proj';ui();say('Projekt geladen.')}catch{say('Das ist keine gültige Sicherungsdatei.')}};
 function demo(){
