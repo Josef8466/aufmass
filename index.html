@@ -45,7 +45,7 @@ summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}
 <nav id="tabs"></nav>
 <div id="main"><div id="view"><svg id="svg" role="img" aria-label="Grundriss"></svg><div id="hint"></div><div id="zoom"><button id="zi" aria-label="Vergrößern">+</button><button id="zo" aria-label="Verkleinern">−</button><button id="zf" aria-label="Einpassen">Alles</button></div></div><aside id="side"></aside></div>
 <div id="msg" role="status"></div>
-<input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="file" hidden>
 <script>
 {
 /* ===== Rechenkern: Geometrie, Ausgleich, Andocken, Wandkörper ===== */
@@ -390,7 +390,7 @@ function listPage(){
  return(DB.projects.length?'':'<h2>Erstes Projekt anlegen</h2><p class="mut">Danach Geschosse anlegen, Räume skizzieren und messen.</p>')+
  `<label>Projektname<input id="np" placeholder="z. B. Nutzungsänderung Hauptstraße 5"></label>${b('Projekt anlegen','np','p')}`+
  DB.projects.map(p=>b(`<span>${esc(p.name)}<small>${p.floors.map(x=>esc(x.name)).join(', ')||'noch kein Geschoss'}</small></span><span>›</span>`,'op','li',p.id)).join('')+
- `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+'<p class="mut">Version 1.1</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
+ `<div class="row" style="margin-top:20px">${b('Sicherungsdatei laden','load')}${DB.projects.length?'':b('Beispiel ansehen','demo')}</div>`+'<p class="mut">Version 1.1.1</p>'+(framed?'<p class="mut">Dies ist die Testansicht. Die Projekte liegen nur in diesem Browser.</p>':'');
 }
 const PRE=['KG','EG','1. OG','2. OG','DG'],rank=n=>({KG:-1,EG:0,DG:90})[n]??(parseInt(n)||50);
 function projPage(){
